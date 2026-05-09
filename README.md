@@ -1,36 +1,49 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Pookie Tracker
 
-## Getting Started
+Personal location tracker for two people. Phones run [OwnTracks](https://owntracks.org/), which POSTs location updates to a Next.js endpoint, which writes them to Supabase. A dashboard shows a map and per-state day counts (any-presence rule, local-tz at the location).
 
-First, run the development server:
+## Stack
+
+- **Next.js 16** (App Router) — ingest endpoint + dashboard
+- **Supabase** (Postgres + PostGIS) — storage
+- **OwnTracks** (iOS app, HTTP mode) — clients on each phone
+- **geo-tz** + **turf** + boundary GeoJSON — offline reverse geocoding (lat/lng → state, country, IANA tz)
+
+## Setup
+
+### 1. Provision Supabase
+
+1. Create a new Supabase project at [supabase.com/dashboard](https://supabase.com/dashboard).
+2. Once provisioned, open the **SQL Editor** and run [supabase/migrations/0001_init.sql](supabase/migrations/0001_init.sql).
+3. Copy these values from **Project Settings → API**:
+   - `Project URL` → `NEXT_PUBLIC_SUPABASE_URL`
+   - `anon` public key → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `service_role` secret key → `SUPABASE_SERVICE_ROLE_KEY`
+4. Insert a row in `tracked_users` for each phone (one for you, one for your wife). The `basic_auth_hash` value is a bcrypt/argon2 hash of the password OwnTracks will send — generation script comes later.
+
+### 2. Local env
+
+```bash
+cp .env.local.example .env.local
+# then fill in the four variables
+```
+
+### 3. Run
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+App boots on [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 4. OwnTracks (iOS, both phones)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+To be configured after the ingest endpoint is wired up. You'll set Mode = HTTP, URL = your deployed ingest endpoint, and supply the basic-auth user/password matching `tracked_users`.
 
-## Learn More
+## Day-counting rule
 
-To learn more about Next.js, take a look at the following resources:
+Any-presence rule, evaluated in local time at the location:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+> If user X has at least one location sample on date D (local time) in state S, that's one day in S.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+This matches the conservative interpretation auditors use for state residency tests (e.g. NY's 183-day rule). A single calendar day can produce a day in multiple states if you cross a border — that's intentional.
